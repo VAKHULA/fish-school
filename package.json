@@ -1,0 +1,13 @@
+{
+  "name": "fishx",
+  "private": true,
+  "engines": {
+    "node": ">=26"
+  },
+  "scripts": {
+    "dev": "five-server --port=3000"
+  },
+  "devDependencies": {
+    "five-server": "^0.4.5"
+  }
+}

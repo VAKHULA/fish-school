@@ -1,0 +1,525 @@
+<!doctype html>
+<html lang="uk">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#282c34">
+  <title>fishX</title>
+  <meta name="description" content="Зграя рибок із кілець плаває екраном. Клацніть будь-де, і вони припливуть до вас.">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke-width='1.5'><style>svg{stroke:%23111}@media(prefers-color-scheme:dark){svg{stroke:%23eee}}</style><circle cx='7' cy='12' r='5'/><circle cx='12' cy='12' r='4'/><circle cx='16.5' cy='12' r='2.5'/><circle cx='20.5' cy='12' r='1.5'/></svg>">
+  <style>
+    html,
+    body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: rgb(40, 44, 52);
+    }
+
+    canvas {
+      display: block;
+    }
+
+    noscript {
+      display: block;
+      padding: 16px;
+      color: #feffff;
+      font-family: system-ui, sans-serif;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="canvas" role="img" aria-label="Рибки з кілець плавають екраном і припливають на клік"></canvas>
+  <noscript>Щоб побачити рибок, увімкніть JavaScript.</noscript>
+
+  <script>
+    // Motion: constraints after https://zalo.github.io/blog/constraints/
+    //   every constraint is a projection: move a point the minimum amount
+    //   needed to satisfy it. Each body is a chain solved from the head back,
+    //   with Verlet inertia and circle collisions, so a fish can't pass
+    //   through itself, another fish or the screen edges.
+    // Each fish swims to random points, one after another, speeding up and
+    // slowing down at random. A click calls every fish to that point for 2 s.
+    // Body widths and the joint angle limit: from
+    //   https://github.com/argonautcode/animal-proc-anim
+    //   (MIT License, notice at the end of this file).
+
+    const { PI } = Math;
+
+    // --- Settings -----------------------------------------------------------
+    const FISH_COUNT = 6;
+    const SCALE = 0.25; // average fish size; sizes and speed below are at 1
+    const SIZE_VARIATION = 0.2; // each fish is up to ±20% of SCALE
+    const LINK = 64; // distance between neighbouring joints
+    const SPEED = 12; // normal head speed, px per step
+    const TURN_RATE = 0.1; // max head turn per step at normal speed, radians
+    const MAX_BEND = PI / 5; // max bend per joint, reached by the thin tail
+    const BEND_SAFETY = 1.5; // > 1: thick parts fold less than their width allows
+    const FRICTION = 0.8; // share of velocity kept each step (water drag)
+    const ITERATIONS = 4; // passes per joint to settle collisions
+    const MIN_GAP = 3; // joints of one fish closer than this never collide
+    const STEP = 1000 / 60; // fixed simulation step, ms
+    const LINE_WIDTH = 1.5; // ring outline, px
+
+    // Random pace: every 1–3 s a fish picks a new speed and eases into it.
+    const MIN_PACE = 0.5; // slowest, as a share of SPEED
+    const MAX_PACE = 1.8; // fastest
+    const PACE_STEPS = [60, 180]; // steps between pace changes
+    const PACE_EASE = 0.03; // share of the way to the new pace per step
+
+    // Random points
+    const EDGE_MARGIN = 60; // points stay this far from the screen edges
+    const MAX_HOP = 0.5; // next point: within this share of the screen width
+    //                      and height from the fish
+    const MIN_TRIP = 150; // and at least this far from it, px
+
+    // Avoiding
+    const SENSE = 4; // a fish notices others this many links ahead
+    const AVOID = 2; // how hard it turns away from each of them
+    const MAX_AVOID = 0.9; // < 1: avoiding never outweighs the pull to the target
+    const WALL_SENSE = 3; // starts turning away this many links from an edge
+    const WALL_AVOID = 2; // how hard
+    const STUCK_STEPS = 30; // blocked this long: give up and pick a new point
+    const MAX_TRIP_STEPS = 600; // 10 s without arriving: pick a new point
+
+    // Click
+    const CALL_STEPS = 120; // fish swim to a click for 2 s
+    const RING_RADIUS = 100; // the click ring grows to this size, px
+
+    // Half-width of the body at each of the 10 body joints.
+    const BODY_WIDTH = [68, 81, 84, 83, 77, 64, 51, 38, 32, 19];
+    // Collision radius of every joint: the body, then 2 tail-fin joints.
+    const RADII = [...BODY_WIDTH, 12, 8];
+
+    // How far the body may bend at each joint. A part of width w folded
+    // tighter than radius w would collide with itself on the inner side, so
+    // the thick front stays stiff and the thin tail is flexible.
+    // It depends only on width / LINK, so it is the same at every fish size.
+    const BEND_LIMIT = RADII.map((r) =>
+      Math.min(MAX_BEND, 2 * Math.asin(Math.min(1, LINK / (2 * BEND_SAFETY * r)))),
+    );
+
+    const state = {
+      canvas: null,
+      context: null,
+      school: [], // all fish
+      steps: 0, // simulation clock
+      call: null, // { x, y, start }: the last click, while fish swim to it
+      rings: [], // { x, y, start }: click rings still on screen
+    };
+
+    const randomBetween = (lo, hi) => lo + Math.random() * (hi - lo);
+
+    // --- Fish ---------------------------------------------------------------
+    // A straight fish with its head at (x, y), facing `heading`.
+    function createFish(x, y, heading, size) {
+      const link = LINK * size;
+      const fish = {
+        link,
+        speed: SPEED * size, // normal speed; the actual one is speed * pace
+        // This close to the target counts as arrived. It is wider than the
+        // turning circle (speed / TURN_RATE at any pace), so a fish can't
+        // circle a point forever.
+        arriveDist: 2 * link,
+        pace: 1,
+        wantPace: 1,
+        paceSteps: 0, // steps until the next pace change
+        heading,
+        joints: RADII.map((r, i) => {
+          const jx = x - Math.cos(heading) * i * link;
+          const jy = y - Math.sin(heading) * i * link;
+          return { r: r * size, x: jx, y: jy, px: jx, py: jy };
+        }),
+        angles: RADII.map(() => heading), // direction each link faces
+        target: { x: 0, y: 0 }, // the random point the fish swims to
+        blocked: 0, // steps in a row the head barely moved
+        tripSteps: 0, // steps spent on the way to the current target
+      };
+      pickTarget(fish);
+      return fish;
+    }
+
+    // Pick a random point within MAX_HOP of the screen from the head (on each
+    // axis), inside the margins and not too close.
+    function pickTarget(fish) {
+      const head = fish.joints[0];
+      const { width, height } = state.canvas;
+      const around = (from, size) => {
+        const lo = Math.max(EDGE_MARGIN, from - size * MAX_HOP);
+        const hi = Math.min(size - EDGE_MARGIN, from + size * MAX_HOP);
+        return lo < hi ? randomBetween(lo, hi) : size / 2;
+      };
+      fish.tripSteps = 0;
+      for (let tries = 0; tries < 10; tries++) {
+        fish.target.x = around(head.x, width);
+        fish.target.y = around(head.y, height);
+        const trip = Math.hypot(fish.target.x - head.x, fish.target.y - head.y);
+        if (trip >= MIN_TRIP) break;
+      }
+    }
+
+    // Click: every fish swims to (x, y) for CALL_STEPS, and a ring appears.
+    function callFish(x, y) {
+      state.call = { x, y, start: state.steps };
+      state.rings.push({ x, y, start: state.steps });
+    }
+
+    // --- Constraints --------------------------------------------------------
+    // Collision: if `point` is inside the circle of radius `minDist` around
+    // `anchor`, push it out onto that circle. `anchor` doesn't move.
+    function pushOut(point, anchor, minDist) {
+      const dx = point.x - anchor.x;
+      const dy = point.y - anchor.y;
+      const dist = Math.hypot(dx, dy);
+      if (dist >= minDist) return;
+      const nx = dist ? dx / dist : 1;
+      const ny = dist ? dy / dist : 0;
+      point.x = anchor.x + nx * minDist;
+      point.y = anchor.y + ny * minDist;
+    }
+
+    // Push `point` out of every joint of the other fish.
+    function pushOutOfOthers(point, fish) {
+      for (const other of state.school) {
+        if (other === fish) continue;
+        for (const o of other.joints) pushOut(point, o, o.r + point.r);
+      }
+    }
+
+    // Collision with the screen edges: the whole ring stays on screen.
+    function keepOnScreen(point) {
+      const { width, height } = state.canvas;
+      point.x = Math.max(point.r, Math.min(width - point.r, point.x));
+      point.y = Math.max(point.r, Math.min(height - point.r, point.y));
+    }
+
+    function isOnScreen(point) {
+      const { width, height } = state.canvas;
+      return (
+        point.x >= point.r &&
+        point.y >= point.r &&
+        point.x <= width - point.r &&
+        point.y <= height - point.r
+      );
+    }
+
+    // Put `point` exactly `dist` away from `anchor` (the article's ConstrainDistance).
+    function constrainDistance(point, anchor, dist) {
+      const dx = point.x - anchor.x;
+      const dy = point.y - anchor.y;
+      const len = Math.hypot(dx, dy) || 1;
+      point.x = anchor.x + (dx / len) * dist;
+      point.y = anchor.y + (dy / len) * dist;
+    }
+
+    // Chain + angle limit: put `point` exactly `link` behind `anchor`, bent at
+    // most `maxBend` away from `anchorAngle`, the direction the link ahead faces.
+    function follow(point, anchor, anchorAngle, maxBend, link) {
+      const angle = Math.atan2(anchor.y - point.y, anchor.x - point.x);
+      const bend = angleDiff(angle, anchorAngle);
+      const limited = anchorAngle + Math.max(-maxBend, Math.min(maxBend, bend));
+      point.x = anchor.x - Math.cos(limited) * link;
+      point.y = anchor.y - Math.sin(limited) * link;
+    }
+
+    // --- Simulation step ----------------------------------------------------
+    function step() {
+      state.steps++;
+
+      // The click call is over: everyone goes back to their own points.
+      if (state.call && state.steps - state.call.start >= CALL_STEPS) {
+        state.call = null;
+        for (const fish of state.school) pickTarget(fish);
+      }
+      state.rings = state.rings.filter((r) => state.steps - r.start < CALL_STEPS);
+
+      for (const fish of state.school) stepFish(fish);
+    }
+
+    function stepFish(fish) {
+      const j = fish.joints;
+      const a = fish.angles;
+      const head = j[0];
+
+      // 1. Pace: now and then pick a new random speed and ease into it.
+      //    Turning scales with speed, so the turning circle stays the same.
+      if (--fish.paceSteps <= 0) {
+        fish.wantPace = randomBetween(MIN_PACE, MAX_PACE);
+        fish.paceSteps = Math.round(randomBetween(...PACE_STEPS));
+      }
+      fish.pace += (fish.wantPace - fish.pace) * PACE_EASE;
+      const speed = fish.speed * fish.pace;
+      const turnRate = TURN_RATE * fish.pace;
+
+      // 2. Steering: swim to the click while it lasts, otherwise to the
+      //    fish's own point, picking the next one on arrival. The head turns
+      //    at a limited rate, so it swims in arcs and never flips.
+      const goal = state.call || fish.target;
+      if (!state.call) {
+        const near = Math.hypot(goal.x - head.x, goal.y - head.y);
+        if (near < fish.arriveDist) pickTarget(fish);
+      }
+      const [wantX, wantY] = steer(fish, goal);
+      const turn = angleDiff(Math.atan2(wantY, wantX), fish.heading);
+      fish.heading += Math.max(-turnRate, Math.min(turnRate, turn));
+      const startX = head.x;
+      const startY = head.y;
+      head.x += Math.cos(fish.heading) * speed;
+      head.y += Math.sin(fish.heading) * speed;
+
+      // 3. The head can't swim through its own body, another fish or the
+      //    screen edge: it slides along them.
+      for (let i = MIN_GAP; i < j.length; i++) {
+        pushOut(head, j[i], head.r + j[i].r);
+      }
+      pushOutOfOthers(head, fish);
+      keepOnScreen(head);
+      head.px = head.x;
+      head.py = head.y;
+      a[0] = fish.heading;
+
+      // Pressed against something and barely moving, or other fish keep it
+      // from its point for too long: swim somewhere else.
+      if (!state.call) {
+        const moved = Math.hypot(head.x - startX, head.y - startY);
+        fish.blocked = moved < speed / 2 ? fish.blocked + 1 : 0;
+        fish.tripSteps++;
+        if (fish.blocked > STUCK_STEPS || fish.tripSteps > MAX_TRIP_STEPS) {
+          pickTarget(fish);
+          fish.blocked = 0;
+        }
+      }
+
+      // 4. The body, from the head back. Each joint only moves itself, so
+      //    the head leads and the tail follows.
+      for (let i = 1; i < j.length; i++) {
+        const p = j[i];
+
+        // Inertia (Verlet): keep part of the last movement, so the tail
+        // swings through turns instead of stopping dead.
+        const vx = (p.x - p.px) * FRICTION;
+        const vy = (p.y - p.py) * FRICTION;
+        p.px = p.x;
+        p.py = p.y;
+        p.x += vx;
+        p.y += vy;
+
+        for (let k = 0; k < ITERATIONS; k++) {
+          // Self-collision with the joints ahead. Neighbours overlap by
+          // design (that's what makes the body solid), so only joints at
+          // least MIN_GAP apart collide: the fish curls up but can't cross itself.
+          for (let o = 0; o <= i - MIN_GAP; o++) {
+            pushOut(p, j[o], j[o].r + p.r);
+          }
+          // Other fish push the body aside.
+          pushOutOfOthers(p, fish);
+          keepOnScreen(p);
+          // Distance and bend, so the body doesn't stretch.
+          follow(p, j[i - 1], a[i - 1], BEND_LIMIT[i - 1], fish.link);
+        }
+        // The edge has the last word: never leave the screen. The joint
+        // slides along the circle around the joint ahead, so the link keeps
+        // its length; only the bend limit gives way, squeezed by the edge.
+        for (let k = 0; k < 30 && !isOnScreen(p); k++) {
+          keepOnScreen(p);
+          constrainDistance(p, j[i - 1], fish.link);
+        }
+        keepOnScreen(p);
+        // Squeezed into a corner with nowhere to slide: lay the link
+        // toward the middle of the screen instead.
+        const ahead = j[i - 1];
+        if (Math.hypot(p.x - ahead.x, p.y - ahead.y) < fish.link / 2) {
+          p.x = state.canvas.width / 2;
+          p.y = state.canvas.height / 2;
+          constrainDistance(p, ahead, fish.link);
+          keepOnScreen(p);
+        }
+
+        a[i] = Math.atan2(j[i - 1].y - p.y, j[i - 1].x - p.x);
+      }
+    }
+
+    // Direction to swim in: toward `goal`, bent away from other fish just
+    // ahead of the head and from nearby screen edges.
+    function steer(fish, goal) {
+      const head = fish.joints[0];
+      const hx = Math.cos(fish.heading);
+      const hy = Math.sin(fish.heading);
+
+      // Other fish: push away from the nearest ring of each one ahead.
+      const range = SENSE * fish.link;
+      let ax = 0;
+      let ay = 0;
+      for (const other of state.school) {
+        if (other === fish) continue;
+        let nearest = null;
+        let gap = Infinity;
+        for (const o of other.joints) {
+          const ox = head.x - o.x;
+          const oy = head.y - o.y;
+          if (ox * hx + oy * hy > 0) continue; // behind the head: ignore
+          const g = Math.hypot(ox, oy) - o.r - head.r;
+          if (g < gap) {
+            gap = g;
+            nearest = o;
+          }
+        }
+        if (!nearest || gap >= range) continue;
+        const ox = head.x - nearest.x;
+        const oy = head.y - nearest.y;
+        const dist = Math.hypot(ox, oy) || 1;
+        const push = AVOID * (1 - Math.max(0, gap) / range);
+        ax += (ox / dist) * push;
+        ay += (oy / dist) * push;
+      }
+      // Avoiding may bend the course by less than 90°, never reverse it, so
+      // a fish always gets closer to its point. Without this, two fish side
+      // by side can push each other away from their points and swim off
+      // together. During a click there's no limit: everyone swims to the
+      // same point, and there they should circle each other, not push in.
+      const avoid = Math.hypot(ax, ay);
+      if (!state.call && avoid > MAX_AVOID) {
+        ax *= MAX_AVOID / avoid;
+        ay *= MAX_AVOID / avoid;
+      }
+
+      // Screen edges: turn back before reaching them.
+      const { width, height } = state.canvas;
+      const wallRange = WALL_SENSE * fish.link;
+      const closeness = (gap) => Math.max(0, 1 - gap / wallRange);
+      const wx =
+        closeness(head.x - head.r) - closeness(width - head.x - head.r);
+      const wy =
+        closeness(head.y - head.r) - closeness(height - head.y - head.r);
+
+      const dx = goal.x - head.x;
+      const dy = goal.y - head.y;
+      const len = Math.hypot(dx, dy) || 1;
+      return [
+        dx / len + ax + wx * WALL_AVOID,
+        dy / len + ay + wy * WALL_AVOID,
+      ];
+    }
+
+    // --- Angle helpers ------------------------------------------------------
+    // Shortest signed turn from `b` to `a`, in (-PI, PI].
+    const angleDiff = (a, b) => Math.atan2(Math.sin(a - b), Math.cos(a - b));
+
+    // --- Drawing ------------------------------------------------------------
+    function draw() {
+      const ctx = state.context;
+      ctx.clearRect(0, 0, state.canvas.width, state.canvas.height);
+      ctx.strokeStyle = "#FEFFFF";
+      ctx.lineWidth = LINE_WIDTH;
+
+      // Each fish is drawn as rings: one per joint, sized as its collision radius.
+      for (const fish of state.school) {
+        for (const { x, y, r } of fish.joints) {
+          ctx.beginPath();
+          ctx.arc(x, y, r, 0, 2 * PI);
+          ctx.stroke();
+        }
+      }
+
+      // Click rings grow and fade out over the call.
+      for (const ring of state.rings) {
+        const t = (state.steps - ring.start) / CALL_STEPS;
+        ctx.globalAlpha = 1 - t;
+        ctx.beginPath();
+        ctx.arc(ring.x, ring.y, RING_RADIUS * (1 - (1 - t) ** 2), 0, 2 * PI);
+        ctx.stroke();
+      }
+      ctx.globalAlpha = 1;
+    }
+
+    // --- Setup --------------------------------------------------------------
+    function init() {
+      const canvas = document.getElementById("canvas");
+      state.canvas = canvas;
+      state.context = canvas.getContext("2d");
+      canvas.width = window.innerWidth;
+      canvas.height = window.innerHeight;
+    }
+
+    init();
+
+    // Straight fish at random places, facing random ways, spread out so
+    // they don't start inside each other (on a tiny screen they may anyway;
+    // the collisions then push them apart in the first steps).
+    for (let n = 0; n < FISH_COUNT; n++) {
+      const size = SCALE * (1 + randomBetween(-1, 1) * SIZE_VARIATION);
+      const bodyLength = RADII.length * LINK * size;
+      const { width, height } = state.canvas;
+      let x, y;
+      for (let tries = 0; tries < 50; tries++) {
+        x = randomBetween(EDGE_MARGIN, Math.max(EDGE_MARGIN, width - EDGE_MARGIN));
+        y = randomBetween(EDGE_MARGIN, Math.max(EDGE_MARGIN, height - EDGE_MARGIN));
+        const free = state.school.every(
+          (f) => Math.hypot(f.joints[0].x - x, f.joints[0].y - y) > bodyLength,
+        );
+        if (free) break;
+      }
+      state.school.push(createFish(x, y, randomBetween(0, 2 * PI), size));
+    }
+
+    window.addEventListener("resize", () => {
+      if (
+        state.canvas.width !== window.innerWidth ||
+        state.canvas.height !== window.innerHeight
+      ) {
+        init();
+        // Old points may be off the new screen.
+        for (const fish of state.school) pickTarget(fish);
+      }
+    });
+
+    window.addEventListener("pointerdown", (e) => callFish(e.clientX, e.clientY));
+
+    // Fixed-step loop: the physics behaves the same on 60 Hz and 120 Hz screens.
+    let lastTime = performance.now();
+    let accumulator = 0;
+
+    function frame(now) {
+      accumulator += Math.min(now - lastTime, 100); // no catch-up after a hidden tab
+      lastTime = now;
+      while (accumulator >= STEP) {
+        step();
+        accumulator -= STEP;
+      }
+      draw();
+      requestAnimationFrame(frame);
+    }
+
+    requestAnimationFrame(frame);
+  </script>
+
+  <!--
+    Body widths and joint angle limit based on https://github.com/argonautcode/animal-proc-anim
+
+    MIT License
+
+    Copyright (c) 2024 argonaut
+
+    Permission is hereby granted, free of charge, to any person obtaining a copy
+    of this software and associated documentation files (the "Software"), to deal
+    in the Software without restriction, including without limitation the rights
+    to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+    copies of the Software, and to permit persons to whom the Software is
+    furnished to do so, subject to the following conditions:
+
+    The above copyright notice and this permission notice shall be included in all
+    copies or substantial portions of the Software.
+
+    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+    IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+    FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+    AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+    LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+    OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+    SOFTWARE.
+  -->
+</body>
+</html>
