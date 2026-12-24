@@ -23,6 +23,21 @@
       display: block;
     }
 
+    .links {
+      position: fixed;
+      left: 8px;
+      bottom: 8px;
+      display: flex;
+      flex-wrap: wrap;
+      font: 14px/20px system-ui, sans-serif;
+    }
+
+    .links a {
+      padding: 8px;
+      color: #feffff;
+      text-underline-offset: 3px;
+    }
+
     noscript {
       display: block;
       padding: 16px;
@@ -34,6 +49,10 @@
 <body>
   <canvas id="canvas" role="img" aria-label="Рибки з кілець плавають екраном і припливають на клік"></canvas>
   <noscript>Щоб побачити рибок, увімкніть JavaScript.</noscript>
+  <nav class="links" aria-label="Про проєкт">
+    <a href="https://youtu.be/qlfh_rv6khY?si=00ENn64RoiVAAJLo">Натхнення: відео argonaut</a>
+    <a href="https://github.com/VAKHULA/fish">Код на GitHub</a>
+  </nav>
 
   <script>
     // Motion: constraints after https://zalo.github.io/blog/constraints/
@@ -476,7 +495,10 @@
       }
     });
 
-    window.addEventListener("pointerdown", (e) => callFish(e.clientX, e.clientY));
+    window.addEventListener("pointerdown", (e) => {
+      if (e.target.closest("a")) return; // a link, not a call
+      callFish(e.clientX, e.clientY);
+    });
 
     // Fixed-step loop: the physics behaves the same on 60 Hz and 120 Hz screens.
     let lastTime = performance.now();
