@@ -6,6 +6,12 @@
 
 Чистий HTML і Canvas в одному файлі. Без бібліотек і без збирання: Yarn потрібен лише для локального dev-сервера.
 
+<p align="center">
+  <a href="https://vakhula.github.io/fish/">
+    <img src="fish.svg" alt="Зграя рибок із кілець: відкрити живу версію" width="100%">
+  </a>
+</p>
+
 **Превʼю:** https://vakhula.github.io/fish
 
 **Код:** https://github.com/VAKHULA/fish
@@ -15,6 +21,7 @@
 ```
 index.html     увесь проєкт: сторінка, симуляція і малювання
 404.html       сторінка «не знайдено»
+fish.svg       зациклена анімація для цього README
 package.json   dev-сервер (five-server)
 .nvmrc         версія Node.js (26)
 .nojekyll      каже GitHub публікувати файли як є

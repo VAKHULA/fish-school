@@ -6,6 +6,12 @@ A small school of fish made of rings swims around the screen. Click or tap anywh
 
 Plain HTML and Canvas in a single file. No libraries and no build step: Yarn is only used for the local dev server.
 
+<p align="center">
+  <a href="https://vakhula.github.io/fish/">
+    <img src="fish.svg" alt="School of ring fish: open the live version" width="100%">
+  </a>
+</p>
+
 **Live preview:** https://vakhula.github.io/fish
 
 **Code:** https://github.com/VAKHULA/fish
@@ -15,6 +21,7 @@ Plain HTML and Canvas in a single file. No libraries and no build step: Yarn is 
 ```
 index.html     the whole project: page, simulation and drawing
 404.html       "page not found" page
+fish.svg       looped animation for this README
 package.json   dev server (five-server)
 .nvmrc         Node.js version (26)
 .nojekyll      tells GitHub to publish the files as they are
