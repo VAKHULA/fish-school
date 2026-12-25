@@ -8,7 +8,7 @@
 
 <p align="center">
   <a href="https://vakhula.github.io/fish-school/">
-    <img src="fish.svg" alt="Зграя рибок із кілець: відкрити живу версію" width="100%">
+    <img src="fish.webp" alt="Зграя рибок із кілець: відкрити живу версію" width="100%">
   </a>
 </p>
 
@@ -21,7 +21,7 @@
 ```
 index.html     увесь проєкт: сторінка, симуляція і малювання
 404.html       сторінка «не знайдено»
-fish.svg       зациклена анімація для цього README
+fish.webp      зациклена анімація для цього README
 package.json   dev-сервер (five-server)
 .nvmrc         версія Node.js (26)
 .nojekyll      каже GitHub публікувати файли як є
