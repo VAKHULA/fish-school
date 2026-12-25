@@ -7,14 +7,14 @@ A small school of fish made of rings swims around the screen. Click or tap anywh
 Plain HTML and Canvas in a single file. No libraries and no build step: Yarn is only used for the local dev server.
 
 <p align="center">
-  <a href="https://vakhula.github.io/fish/">
+  <a href="https://vakhula.github.io/fish-school/">
     <img src="fish.svg" alt="School of ring fish: open the live version" width="100%">
   </a>
 </p>
 
-**Live preview:** https://vakhula.github.io/fish
+**Live preview:** https://vakhula.github.io/fish-school
 
-**Code:** https://github.com/VAKHULA/fish
+**Code:** https://github.com/VAKHULA/fish-school
 
 **Inspired by:** [A simple procedural animation technique](https://youtu.be/qlfh_rv6khY?si=00ENn64RoiVAAJLo) by argonaut
 
