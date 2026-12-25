@@ -7,7 +7,7 @@
 Чистий HTML і Canvas в одному файлі. Без бібліотек і без збирання: Yarn потрібен лише для локального dev-сервера.
 
 <p align="center">
-  <a href="https://vakhula.github.io/fish/">
+  <a href="https://vakhula.github.io/fish-school/">
     <img src="fish.svg" alt="Зграя рибок із кілець: відкрити живу версію" width="100%">
   </a>
 </p>
