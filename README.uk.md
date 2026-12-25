@@ -73,11 +73,11 @@ yarn dev
 
 Один раз:
 
-1. Створіть публічний репозиторій `fish` на github.com і запуште файли:
+1. Створіть публічний репозиторій `fish-school` на github.com і запуште файли:
    ```sh
    git init -b main
    git add -A && git commit -m "Перша версія"
-   git remote add origin https://github.com/VAKHULA/fish.git
+   git remote add origin https://github.com/VAKHULA/fish-school.git
    git push -u origin main
    ```
 2. На GitHub відкрийте Settings → Pages → *Deploy from a branch* → `main` → `/ (root)` → Save.
@@ -88,7 +88,7 @@ yarn dev
 git add -A && git commit -m "Що змінилось" && git push
 ```
 
-Якщо репозиторій називатиметься інакше або сайт матиме власний домен, змініть посилання `/fish/` у `404.html`.
+Якщо репозиторій називатиметься інакше або сайт матиме власний домен, змініть посилання `/fish-school/` у `404.html`.
 
 ## Подяки
 
