@@ -8,7 +8,7 @@ Plain HTML and Canvas in a single file. No libraries and no build step: Yarn is 
 
 <p align="center">
   <a href="https://vakhula.github.io/fish-school/">
-    <img src="fish.svg" alt="School of ring fish: open the live version" width="100%">
+    <img src="fish.webp" alt="School of ring fish: open the live version" width="100%">
   </a>
 </p>
 
@@ -21,7 +21,7 @@ Plain HTML and Canvas in a single file. No libraries and no build step: Yarn is 
 ```
 index.html     the whole project: page, simulation and drawing
 404.html       "page not found" page
-fish.svg       looped animation for this README
+fish.webp      looped animation for this README
 package.json   dev server (five-server)
 .nvmrc         Node.js version (26)
 .nojekyll      tells GitHub to publish the files as they are
