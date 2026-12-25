@@ -1,6 +1,6 @@
 **English** · [Українська](README.uk.md)
 
-# fishX
+# fish-school
 
 A small school of fish made of rings swims around the screen. Click or tap anywhere and they all swim to that point for 2 seconds.
 
