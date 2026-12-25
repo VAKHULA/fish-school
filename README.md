@@ -73,11 +73,11 @@ It opens `http://localhost:3000` and reloads the page every time you save a file
 
 Once:
 
-1. Create a public repository named `fish` on github.com and push the files:
+1. Create a public repository named `fish-school` on github.com and push the files:
    ```sh
    git init -b main
    git add -A && git commit -m "First version"
-   git remote add origin https://github.com/VAKHULA/fish.git
+   git remote add origin https://github.com/VAKHULA/fish-school.git
    git push -u origin main
    ```
 2. On GitHub, open Settings → Pages → *Deploy from a branch* → `main` → `/ (root)` → Save.
@@ -88,7 +88,7 @@ After that, publish every change with:
 git add -A && git commit -m "Describe the change" && git push
 ```
 
-If the repository has a different name or the site gets its own domain, change the `/fish/` links in `404.html`.
+If the repository has a different name or the site gets its own domain, change the `/fish-school/` links in `404.html`.
 
 ## Credits
 
