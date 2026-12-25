@@ -1,6 +1,6 @@
 [English](README.md) · **Українська**
 
-# fishX
+# fish-school
 
 Невелика зграя рибок із кілець плаває екраном. Клацніть або торкніться будь-де, і всі рибки 2 секунди плистимуть до цієї точки.
 
@@ -12,9 +12,9 @@
   </a>
 </p>
 
-**Превʼю:** https://vakhula.github.io/fish
+**Превʼю:** https://vakhula.github.io/fish-school
 
-**Код:** https://github.com/VAKHULA/fish
+**Код:** https://github.com/VAKHULA/fish-school
 
 **Натхнення:** відео [A simple procedural animation technique](https://youtu.be/qlfh_rv6khY?si=00ENn64RoiVAAJLo) від argonaut
 
